@@ -148,11 +148,15 @@ class KalmanBox:
 class SortLikeTracker:
     """Educational SORT-like bbox tracker; IDs start at 1 independently per sequence."""
     def __init__(self,association='iou',iou_threshold=.1,distance_threshold=35.,
-                 max_age=3,min_hits=1,meas_var=9.,accel_var=2.):
-        if association not in {'iou','center'}:raise ValueError('association must be iou or center')
+                 max_age=3,min_hits=1,
+                 meas_var=9.,accel_var=2.,two_pass=False,high_score_threshold=.7):
+        if association not in {'iou','center'}:
+            raise ValueError('association must be iou or center')
         self.association=association;self.iou_threshold=iou_threshold
-        self.distance_threshold=distance_threshold;self.max_age=max_age;self.min_hits=min_hits
+        self.distance_threshold=distance_threshold
+        self.max_age=max_age;self.min_hits=min_hits
         self.meas_var=meas_var;self.accel_var=accel_var
+        self.two_pass=two_pass;self.high_score_threshold=high_score_threshold
         self.tracks=[];self.next_id=1;self.previous_frame=None
     def step(self, detections:np.ndarray, frame_number:int) -> np.ndarray:
         """Input [n,5] xyxy+score; output [k,5] xyxy+predicted_track_id (observed tracks only)."""
@@ -163,19 +167,34 @@ class SortLikeTracker:
         self.previous_frame=frame_number
         for t in self.tracks:
             t['kf'].predict(dt);t['age']+=dt;t['seen']=False
-        tb=np.asarray([t['kf'].box() for t in self.tracks],dtype=float).reshape(-1,4)
-        db=det[:,:4]
-        if self.association=='iou':
-            sims=bbox_iou(tb,db);cost=1-sims;allowed=sims>=self.iou_threshold
+        def associate(track_indices, det_indices):
+            track_boxes=np.asarray([self.tracks[i]['kf'].box() for i in track_indices],dtype=float).reshape(-1,4)
+            det_boxes=det[det_indices,:4]
+            if self.association=='iou':
+                sims=bbox_iou(track_boxes,det_boxes);cost=1-sims;allowed=sims>=self.iou_threshold
+            else:
+                tc=(track_boxes[:,:2]+track_boxes[:,2:])/2;dc=(det_boxes[:,:2]+det_boxes[:,2:])/2
+                cost=np.linalg.norm(tc[:,None,:]-dc[None,:,:],axis=-1)
+                allowed=cost<=self.distance_threshold
+            pairs, unmatched_tracks, unmatched_dets=match_cost(cost,allowed)
+            return ([(track_indices[i],det_indices[j]) for i,j in pairs],
+                    [track_indices[i] for i in unmatched_tracks],
+                    [det_indices[j] for j in unmatched_dets])
+
+        all_tracks=list(range(len(self.tracks)))
+        if self.two_pass:
+            high_dets=np.flatnonzero(det[:,4]>=self.high_score_threshold).tolist()
+            low_dets=np.flatnonzero(det[:,4]<self.high_score_threshold).tolist()
+            high_matches, unmatched_tracks, unmatched_high=associate(all_tracks,high_dets)
+            low_matches, _, _=associate(unmatched_tracks,low_dets)
+            matches=high_matches+low_matches
+            unmatched_det=unmatched_high
         else:
-            tc=(tb[:,:2]+tb[:,2:])/2;dc=(db[:,:2]+db[:,2:])/2
-            cost=np.linalg.norm(tc[:,None,:]-dc[None,:,:],axis=-1)
-            allowed=cost<=self.distance_threshold
-        matches,_,unmatched_det=match_cost(cost,allowed)
+            matches, _, unmatched_det=associate(all_tracks,list(range(len(det))))
         for i,j in matches:
-            t=self.tracks[i];t['kf'].update(db[j]);t['age']=0;t['hits']+=1;t['seen']=True
+            t=self.tracks[i];t['kf'].update(det[j,:4]);t['age']=0;t['hits']+=1;t['seen']=True
         for j in unmatched_det:
-            t=dict(kf=KalmanBox(db[j],meas_var=self.meas_var,accel_var=self.accel_var),
+            t=dict(kf=KalmanBox(det[j,:4],meas_var=self.meas_var,accel_var=self.accel_var),
                    id=self.next_id,age=0,hits=1,seen=True)
             self.next_id+=1;self.tracks.append(t)
         self.tracks=[t for t in self.tracks if t['age']<=self.max_age]
