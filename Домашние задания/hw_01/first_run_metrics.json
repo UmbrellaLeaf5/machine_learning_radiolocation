@@ -1,0 +1,85 @@
+{
+  "run_name": "first_run",
+  "seed": 2026,
+  "dim": 256,
+  "device": "NVIDIA GeForce RTX 4070 Ti",
+  "validation": {
+    "Recall@1": 0.34904761904761905,
+    "Recall@5": 0.5114285714285715,
+    "Recall@10": 0.58,
+    "MRR": 0.4292747787958062,
+    "FPR95": 0.09395812064702012,
+    "gallery_size": 2100.0
+  },
+  "training": {
+    "epochs_run": 30,
+    "best_epoch": 26,
+    "best_val_recall1": 0.34904761904761905,
+    "optimizer": "AdamW",
+    "lr": 0.0001,
+    "weight_decay": 0.0001,
+    "batch_size": 64,
+    "margin": 0.2,
+    "epochs_limit": 30,
+    "patience": 7,
+    "scheduler": {
+      "name": "StepLR",
+      "step_size": 10,
+      "gamma": 0.5
+    }
+  },
+  "preprocessing": {
+    "sar": {
+      "mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "std": [
+        0.229,
+        0.224,
+        0.225
+      ],
+      "description": "Grayscale uint8 replicated to RGB, scaled to [0, 1], then ImageNet channel normalization"
+    },
+    "opt": {
+      "mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "std": [
+        0.229,
+        0.224,
+        0.225
+      ],
+      "description": "OpenCV BGR converted to RGB, scaled to [0, 1], then ImageNet normalization"
+    }
+  },
+  "validation_n1000_submission": {
+    "evaluation": "first 1000 validation pairs; identical ordering and Submission interface",
+    "device": "cuda",
+    "results": {
+      "first_run": {
+        "run_name": "first_run",
+        "n_pairs": 1000,
+        "gallery_size": 1000,
+        "dim": 256,
+        "metric": "euclidean",
+        "Recall@10": 0.727,
+        "embedding_time_s": 3.91,
+        "batch_independent": true
+      },
+      "dim128": {
+        "run_name": "dim128",
+        "n_pairs": 1000,
+        "gallery_size": 1000,
+        "dim": 128,
+        "metric": "euclidean",
+        "Recall@10": 0.709,
+        "embedding_time_s": 3.2,
+        "batch_independent": true
+      }
+    }
+  }
+}
